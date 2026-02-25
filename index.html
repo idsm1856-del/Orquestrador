@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Sistema Orquestrador</title>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600&display=swap" rel="stylesheet">
+    <style>
+        :root { --bg: #000; --surface: #121214; --accent: #00f2ff; --card: rgba(255, 255, 255, 0.1); }
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; outline: none; }
+        
+        body, html { 
+            margin: 0; padding: 0; width: 100%; height: 100%; 
+            background: var(--bg); color: #fff; font-family: 'Outfit', sans-serif; 
+            overflow: hidden; position: fixed;
+        }
+
+        /* Container do conteúdo das abas */
+        #viewport-container { height: 100%; width: 100%; background: #000; position: relative; }
+        iframe { width: 100%; height: 100%; border: none; }
+
+        /* BARRA UNIFICADA (Inferior Direito) */
+        #nav-container {
+            position: fixed; bottom: 20px; right: 20px;
+            display: flex; align-items: center;
+            background: rgba(18, 18, 20, 0.85);
+            backdrop-filter: blur(15px);
+            padding: 6px; border-radius: 18px;
+            border: 1px solid rgba(255,255,255,0.1);
+            max-width: 90vw; z-index: 10000;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+
+        /* Botão Config (⚙️) na mesma linha */
+        #fab-config { 
+            width: 42px; height: 42px; background: var(--accent); 
+            border-radius: 14px; display: flex; align-items: center; 
+            justify-content: center; font-size: 20px; color: #000;
+            margin-right: 8px; flex-shrink: 0; cursor: pointer;
+            box-shadow: 0 4px 10px rgba(0, 242, 255, 0.3);
+        }
+
+        /* Área de Scroll das Abas */
+        nav { display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+        nav::-webkit-scrollbar { display: none; }
+
+        .nav-tab { 
+            padding: 10px 16px; border-radius: 12px; background: var(--card); 
+            white-space: nowrap; font-size: 13px; color: #aaa; border: none;
+            cursor: pointer; transition: 0.2s;
+        }
+        .nav-tab.active { background: rgba(255,255,255,0.15); color: var(--accent); font-weight: 600; }
+
+        /* Telas de Configuração e Editor */
+        #settings-menu, .editor-container { 
+            position: fixed; inset: 0; background: #000; 
+            z-index: 20000; display: none; flex-direction: column; 
+            padding: 40px 20px; overflow-y: auto; 
+        }
+        .setting-item { 
+            background: var(--card); padding: 15px; border-radius: 15px; 
+            margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center;
+        }
+        textarea { 
+            flex: 1; min-height: 300px; background: #0a0a0a; color: var(--accent); 
+            border: 1px solid #222; border-radius: 15px; padding: 15px; 
+            font-family: monospace; margin-top: 15px; resize: none;
+        }
+        .btn { padding: 12px 20px; border-radius: 12px; border: none; font-weight: 600; cursor: pointer; }
+        .btn-primary { background: var(--accent); color: #000; }
+
+    </style>
+</head>
+<body onclick="requestFullScreen()">
+
+    <div id="viewport-container">
+        <iframe id="main-frame"></iframe>
+    </div>
+
+    <div id="nav-container">
+        <div id="fab-config" onclick="openMenu(event)">⚙️</div>
+        <nav id="bottom-nav"></nav>
+    </div>
+
+    <div id="settings-menu">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
+            <h2>Configurações</h2> <span onclick="closeMenu()" style="font-size:35px; cursor:pointer;">×</span>
+        </div>
+        <div class="setting-item" onclick="openGlobalEditor()" style="border: 1px solid var(--accent); color: var(--accent); cursor:pointer;">⚙️ EDITAR CÓDIGO GERAL</div>
+        <div id="tabs-to-edit" style="flex:1; margin-top:10px;"></div>
+        <button class="btn btn-primary" onclick="createNewTab()">+ Criar Nova Aba</button>
+        <button class="btn" style="background: #222; color: #ff4d4d; margin-top: 15px;" onclick="resetSistema()">APAGAR TUDO (RESET)</button>
+    </div>
+
+    <div id="editor-screen" class="editor-container">
+        <h3 id="editing-label">Editor</h3>
+        <textarea id="code-textarea" spellcheck="false"></textarea>
+        <div style="display:flex; gap:10px; margin-top:15px;">
+            <button class="btn" style="background:#222; color:#fff; flex:1" onclick="closeEditor()">Sair</button>
+            <button class="btn btn-primary" style="flex:1" onclick="applyChanges()">Salvar e Aplicar</button>
+        </div>
+    </div>
+
+<script>
+    // --- LÓGICA DE TELA CHEIA ---
+    function requestFullScreen() {
+        const doc = window.document.documentElement;
+        if (!document.fullscreenElement && !window.fullScreen) {
+            if (doc.requestFullscreen) doc.requestFullscreen();
+            else if (doc.webkitRequestFullscreen) doc.webkitRequestFullscreen();
+        }
+    }
+
+    // --- DADOS E PERSISTÊNCIA ---
+    let tabs = JSON.parse(localStorage.getItem('tabs')) || [{ name: "Início", code: "<h1>Bem-vindo</h1>" }];
+    let globalCode = localStorage.getItem('globalCode') || "";
+    window.SHARED = JSON.parse(localStorage.getItem('sharedData')) || { moedas: 0, xp: 0, lvl: 1, tarefasSalvas: [], itensLoja: [], combos: {} };
+
+    function salvar() {
+        localStorage.setItem('tabs', JSON.stringify(tabs));
+        localStorage.setItem('globalCode', globalCode);
+        localStorage.setItem('sharedData', JSON.stringify(window.SHARED));
+    }
+
+    // --- ENGINE DO APP ---
+    let activeIdx = 0, editingIdx = -1;
+
+    function renderApp() {
+        const frame = document.getElementById('main-frame');
+        const doc = frame.contentWindow.document;
+        doc.open();
+        doc.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head><body>${tabs[activeIdx].code}<script>${globalCode}<\/script></body></html>`);
+        doc.close();
+    }
+
+    function renderNav() {
+        const nav = document.getElementById('bottom-nav');
+        nav.innerHTML = '';
+        tabs.forEach((tab, i) => {
+            const t = document.createElement('button');
+            t.className = `nav-tab ${i === activeIdx ? 'active' : ''}`;
+            t.innerText = tab.name;
+            t.onclick = (e) => { e.stopPropagation(); activeIdx = i; renderNav(); renderApp(); };
+            nav.appendChild(t);
+        });
+    }
+
+    // --- MENSAGENS ENTRE ABAS ---
+    window.addEventListener("message", (e) => {
+        try { eval(e.data); salvar(); } catch(err) { console.error("Erro no postMessage:", err); }
+    });
+
+    // --- GERENCIAMENTO ---
+    function openMenu(e) { e.stopPropagation(); document.getElementById('settings-menu').style.display = 'flex'; renderEditList(); }
+    function closeMenu() { document.getElementById('settings-menu').style.display = 'none'; }
+    
+    function renderEditList() {
+        const list = document.getElementById('tabs-to-edit');
+        list.innerHTML = '';
+        tabs.forEach((tab, i) => {
+            const item = document.createElement('div');
+            item.className = 'setting-item';
+            item.innerHTML = `<span onclick="openTabEditor(${i})" style="flex:1; cursor:pointer;">${tab.name}</span> <span onclick="deleteTab(${i})" style="cursor:pointer;">🗑️</span>`;
+            list.appendChild(item);
+        });
+    }
+
+    function openTabEditor(i) { editingIdx = i; document.getElementById('editing-label').innerText = "Editando Aba: " + tabs[i].name; document.getElementById('code-textarea').value = tabs[i].code; document.getElementById('editor-screen').style.display = 'flex'; }
+    function openGlobalEditor() { editingIdx = -1; document.getElementById('editing-label').innerText = "Editando Código Geral (JS)"; document.getElementById('code-textarea').value = globalCode; document.getElementById('editor-screen').style.display = 'flex'; }
+    function closeEditor() { document.getElementById('editor-screen').style.display = 'none'; }
+
+    function applyChanges() {
+        const val = document.getElementById('code-textarea').value;
+        if(editingIdx === -1) { globalCode = val; } else { tabs[editingIdx].code = val; }
+        salvar(); renderApp(); closeEditor();
+    }
+
+    function createNewTab() { const n = prompt("Nome da nova aba:"); if(n) { tabs.push({name:n, code:""}); salvar(); renderNav(); renderEditList(); } }
+    function deleteTab(i) { if(tabs.length > 1 && confirm("Excluir esta aba permanentemente?")) { tabs.splice(i, 1); activeIdx = 0; salvar(); renderNav(); renderEditList(); renderApp(); } }
+    function resetSistema() { if(confirm("CUIDADO: Isso apagará todas as suas abas e progresso! Deseja continuar?")) { localStorage.clear(); location.reload(); } }
+
+    // Init
+    setInterval(salvar, 3000);
+    renderNav();
+    renderApp();
+</script>
+</body>
+</html>
